@@ -41,8 +41,17 @@ sudo -n systemctl daemon-reload
 sudo -n systemd-analyze verify "$UNIT_DST" >/dev/null 2>&1 \
   || say "unit 校验有告警（可忽略，实际以 journal 为准）"
 
+say "安装看门狗（每 3 分钟探活，断了自动重启）"
+sudo -n install -m 0644 "$ROOT/systemd/thu-vpn-connector-health.timer" /etc/systemd/system/thu-vpn-connector-health.timer
+tmp_health="$(mktemp)"
+sed -e "s|@HOME@|$HOME|g" -e "s|@USER@|$(id -un)|g" "$ROOT/systemd/thu-vpn-connector-health.service.in" > "$tmp_health"
+sudo -n install -m 0644 "$tmp_health" /etc/systemd/system/thu-vpn-connector-health.service
+rm -f "$tmp_health"
+sudo -n systemctl daemon-reload
+
 say "启用并启动"
 sudo -n systemctl enable --now thu-vpn-connector.service
+sudo -n systemctl enable --now thu-vpn-connector-health.timer
 
 sleep 3
 systemctl --no-pager status thu-vpn-connector.service | head -6

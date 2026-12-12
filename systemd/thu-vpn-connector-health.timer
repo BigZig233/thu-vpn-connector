@@ -1,0 +1,10 @@
+[Unit]
+Description=Run THU VPN Connector health check periodically
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=3min
+Unit=thu-vpn-connector-health.service
+
+[Install]
+WantedBy=timers.target

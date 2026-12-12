@@ -1,0 +1,8 @@
+# 模板：由 scripts/install.sh 渲染。
+[Unit]
+Description=THU VPN Connector health check (restart if the tunnel is dead)
+After=thu-vpn-connector.service
+
+[Service]
+Type=oneshot
+ExecStart=@HOME@/service/thu-vpn-connector/scripts/healthcheck.sh

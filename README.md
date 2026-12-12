@@ -18,6 +18,8 @@
 | `scripts/install.sh` | 下载二进制、渲染并注册单元、启动服务 |
 | `scripts/relogin.sh` | 会话过期后重新认证 |
 | `scripts/status.sh` | 服务、端口、隧道三层自检 |
+| `scripts/healthcheck.sh` | 看门狗：探活失败时重启服务 |
+| `systemd/thu-vpn-connector-health.{service.in,timer}` | 每 3 分钟跑一次看门狗 |
 
 运行时数据（不在本仓库）：
 
@@ -72,6 +74,22 @@ bin/zju-connect -protocol atrust -server vpn.tsinghua.edu.cn -port 443 -auth-inf
 ```
 
 会列出当前可用的 `loginDomain` / `authType`，同步改单元模板里的 `-login-domain` 与 `-auth-type`。
+
+## 隧道看门狗
+
+aTrust 不推 DNS，zju-connect 的 keep-alive 因而关闭；网络抖动后会出现「服务 active、端口在监听、
+但隧道已经不通」的半死状态，进程自己发现不了（本机实测过一次：需要重启服务才恢复）。
+
+因此装了一个每 3 分钟的探活：
+
+```bash
+systemctl list-timers thu-vpn-connector-health.timer   # 看下次触发
+journalctl -t thu-vpn-connector-health                 # 看它做过什么
+```
+
+- 探活方式：经 SOCKS5 连校内 DNS `166.111.8.28:53`
+- 不通 → 自动 `systemctl restart thu-vpn-connector`
+- 重启后仍不通 → 记日志提示运行 `scripts/relogin.sh`（说明是会话过期，不是抖动）
 
 ## 已知限制
 
