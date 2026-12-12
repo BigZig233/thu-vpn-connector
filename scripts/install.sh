@@ -49,6 +49,19 @@ sudo -n install -m 0644 "$tmp_health" /etc/systemd/system/thu-vpn-connector-heal
 rm -f "$tmp_health"
 sudo -n systemctl daemon-reload
 
+say "安装 NetworkManager 钩子（网卡上线即刻同步，不等轮询）"
+HOOK_TEMPLATE="$ROOT/hooks/NetworkManager-99-thu-vpn-connector.in"
+# dispatcher 要求 root 所有、非 group/other 可写；渲染后拷贝，不用软链
+tmp_hook="$(mktemp)"
+sed -e "s|@HOME@|$HOME|g" "$HOOK_TEMPLATE" > "$tmp_hook"
+sudo -n install -o root -g root -m 0755 "$tmp_hook" /etc/NetworkManager/dispatcher.d/99-thu-vpn-connector
+rm -f "$tmp_hook"
+# 移除老 thussl 时代的同名钩子（指向已下线的服务）
+if [ -L /etc/NetworkManager/dispatcher.d/99-thussl-campus ]; then
+  sudo -n rm -f /etc/NetworkManager/dispatcher.d/99-thussl-campus
+  say "已移除老钩子 99-thussl-campus"
+fi
+
 say "启用并启动"
 sudo -n systemctl enable --now thu-vpn-connector.service
 sudo -n systemctl enable --now thu-vpn-connector-health.timer

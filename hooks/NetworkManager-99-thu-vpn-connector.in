@@ -1,0 +1,81 @@
+#!/bin/sh
+# NetworkManager 派发脚本：物理网卡上线后，立刻让 VPN 侧就位。
+#
+# 为什么需要它：Clash 侧判断「校园网/校外」原本靠 clash-manager 每 20 秒轮询，
+# 换网要等一个轮询周期才切换。这里改成事件驱动——网卡 up 就同步一次，并把
+# 连接器重启以把隧道绑到新网络，实测可以做到秒级。
+#
+# 由 scripts/install.sh 安装到 /etc/NetworkManager/dispatcher.d/（root 所有、0755）。
+set -u
+
+IFACE="${1:-}"
+ACTION="${2:-}"
+
+# 只处理物理网卡，避免 tun / Meta / p2p 等虚拟设备触发递归
+[ "$ACTION" = "up" ] || exit 0
+case "$IFACE" in
+    wl*|eth*|en*|et*) ;;
+    *) exit 0 ;;
+esac
+
+# NM 会同步等待脚本返回：把实际工作放到独立会话里，立刻返回
+if [ "${3:-}" != "--worker" ]; then
+    exec 9>/run/thu-vpn-connector-nm.lock
+    flock -n 9 || exit 0
+    setsid "$0" "$IFACE" up --worker >/dev/null 2>&1 &
+    exit 0
+fi
+
+TAG="thu-vpn-nm"
+# 安装时由 scripts/install.sh 渲染成实际家目录：NM 以 root 运行，不能用 $HOME
+HOME_DIR="@HOME@"
+CLASH_MANAGER="$HOME_DIR/service/thussl/clash-manager.py"
+CONNECTOR="thu-vpn-connector.service"
+
+log() { logger -t "$TAG" "$*"; }
+
+# 1) 有界等待：等这块网卡拿到 IPv4 默认路由，最多 15 秒
+deadline=$(( $(date +%s) + 15 ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
+    if /usr/sbin/ip -4 route show default 2>/dev/null | grep -q "dev $IFACE"; then
+        break
+    fi
+    sleep 1
+done
+/usr/sbin/ip -4 route show default 2>/dev/null | grep -q "dev $IFACE" \
+    || { log "$IFACE 未拿到默认路由，放弃同步"; exit 0; }
+
+# 2) 等 DNS 能解析（Clash 的 fake-ip 可能先就位，这里只看能否解析）
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    getent ahosts www.tsinghua.edu.cn >/dev/null 2>&1 && break
+    sleep 1
+done
+
+# 3) 一次 sync 同时完成「判断校园/校外」和「切换 Clash 出口」，不等 20 秒轮询。
+#    只调一次，是因为 state 与 sync 各要探测一轮，串起来会白白多花一倍时间。
+out=""
+if [ -x /usr/bin/python3 ] && [ -f "$CLASH_MANAGER" ]; then
+    out=$(/usr/bin/python3 -I "$CLASH_MANAGER" sync 2>/dev/null)
+    case "$out" in
+        *'"network": "outside"'*) state="outside" ;;
+        *'"network": "campus"'*)  state="campus" ;;
+        *)                        state="unknown" ;;
+    esac
+    log "$IFACE 上线：Clash 已同步（状态 $state）"
+else
+    state="unknown"
+    log "$IFACE 上线：找不到 clash-manager.py，跳过同步"
+fi
+
+# 4) 校外时确认隧道还活着；活着就不打断，死了才重启，把隧道绑到新网络。
+if [ "$state" = "outside" ]; then
+    if timeout 3 nc -X 5 -x 127.0.0.1:1080 -w 2 -z 166.111.8.28 53 >/dev/null 2>&1; then
+        log "$IFACE 上线：校外，隧道仍可用，不重启"
+    else
+        /usr/bin/systemctl reset-failed "$CONNECTOR" >/dev/null 2>&1 || true
+        /usr/bin/systemctl restart --no-block "$CONNECTOR"
+        log "$IFACE 上线：校外且隧道不可用，已重启 $CONNECTOR"
+    fi
+fi
+
+exit 0

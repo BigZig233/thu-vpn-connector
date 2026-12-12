@@ -20,6 +20,7 @@
 | `scripts/status.sh` | 服务、端口、隧道三层自检 |
 | `scripts/healthcheck.sh` | 看门狗：探活失败时重启服务 |
 | `systemd/thu-vpn-connector-health.{service.in,timer}` | 每 3 分钟跑一次看门狗 |
+| `hooks/NetworkManager-99-thu-vpn-connector.in` | 网卡上线即刻同步路由，事件驱动换网 |
 
 运行时数据（不在本仓库）：
 
@@ -74,6 +75,26 @@ bin/zju-connect -protocol atrust -server vpn.tsinghua.edu.cn -port 443 -auth-inf
 ```
 
 会列出当前可用的 `loginDomain` / `authType`，同步改单元模板里的 `-login-domain` 与 `-auth-type`。
+
+## 换网多久生效
+
+两条路径：**事件驱动**为主，**轮询**兜底。
+
+| 触发方式 | 延迟 | 说明 |
+|---|---|---|
+| NetworkManager 钩子 | **约 2.2 秒** | 网卡 up 立刻调 `clash-manager.py sync`，实测 2.2 s 完成路由切换 |
+| clash-manager 轮询 | 最多 20 秒 | `poll_seconds: 20`，钩子没触及时兜底 |
+| 隧道重绑 | +约 4 秒 | 仅当校外且探活发现隧道不可用时才重启，正常情况不打断 |
+
+钩子的行为（`hooks/NetworkManager-99-thu-vpn-connector.in`）：
+
+1. 只处理物理网卡（`wl* eth* en* et*`）的 `up` 事件，`setsid` 后台执行，不阻塞 NM；
+2. 有界等待该网卡拿到 IPv4 默认路由（最多 15 s）；
+3. **一次** `clash-manager.py sync` 同时完成判断与切换（`state` + `sync` 分开调会多花一倍探测时间）；
+4. 校外时再探一次隧道：可用就跳过，不可用才重启连接器把隧道绑到新网络。
+
+安装位置是 `/etc/NetworkManager/dispatcher.d/99-thu-vpn-connector`（root、0755，`install.sh` 渲染写入）。
+日志：`journalctl -t thu-vpn-nm`。
 
 ## 隧道看门狗
 
