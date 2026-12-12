@@ -1,0 +1,27 @@
+# 模板：安装时由 scripts/install.sh 渲染，@HOME@ / @USER@ 会被替换成实际值。
+[Unit]
+Description=THU VPN Connector (zju-connect / aTrust, SOCKS5 1080 + HTTP 1081)
+Documentation=file://@HOME@/service/thu-vpn-connector/README.md
+After=network-online.target NetworkManager-wait-online.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@HOME@/service/thu-vpn-connector
+ExecStart=@HOME@/service/thu-vpn-connector/bin/zju-connect \
+  -protocol atrust \
+  -server vpn.tsinghua.edu.cn \
+  -port 443 \
+  -login-domain customOAuth74220 \
+  -auth-type auth/httpsOauth2 \
+  -socks-bind 127.0.0.1:1080 \
+  -http-bind 127.0.0.1:1081 \
+  -client-data-file @HOME@/.local/state/thu-vpn-connector/client_data.json
+Restart=always
+RestartSec=15
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

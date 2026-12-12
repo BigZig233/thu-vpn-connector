@@ -1,0 +1,98 @@
+# thu-vpn-connector
+
+清华校园网的无头连接器。用 [zju-connect](https://github.com/Mythologyli/zju-connect)（Go 单一二进制）
+替代 aTrust 图形客户端，连接清华 aTrust 网关 `vpn.tsinghua.edu.cn`，对外提供 SOCKS5 / HTTP 代理。
+
+**背景**：清华已下架老的 SSL VPN（`sslvpn.tsinghua.edu.cn`，openconnect 时代用的），改用 aTrust 网关。
+官方只发 GUI 客户端；本项目让同一套认证在命令行里常驻运行、开机自启。
+
+> 仓库内不含任何凭据或个人路径：登录会话放在 `~/.local/state/thu-vpn-connector/`（600），
+> systemd 单元是模板渲染的，安装时才写入实际的用户名与家目录。
+
+## 组成
+
+| 路径 | 说明 |
+|---|---|
+| `bin/zju-connect` | 上游二进制（不入库，`scripts/install.sh` 可下载） |
+| `systemd/thu-vpn-connector.service.in` | 单元模板，`@HOME@` / `@USER@` 安装时替换 |
+| `scripts/install.sh` | 下载二进制、渲染并注册单元、启动服务 |
+| `scripts/relogin.sh` | 会话过期后重新认证 |
+| `scripts/status.sh` | 服务、端口、隧道三层自检 |
+
+运行时数据（不在本仓库）：
+
+```
+~/.local/state/thu-vpn-connector/client_data.json   登录会话，600
+```
+
+## 端口
+
+```
+SOCKS5  127.0.0.1:1080
+HTTP    127.0.0.1:1081
+```
+
+## 与 Clash 的关系
+
+Clash 把校园网流量交给 `THU-VPN` 代理组，该组在 `~/service/thussl/clash-manager.py` 里被定义成
+`socks5 127.0.0.1:1080`，于是链路是：
+
+```
+校园域名/IP → Clash(TUN + 规则) → THU-VPN(socks5) → 本项目 → vpn.tsinghua.edu.cn
+```
+
+两点必须同时满足，否则校园网不通：
+
+1. Clash TUN 开启（`verge.yaml` 的 `enable_tun_mode: true`）。没有 TUN，IP 层流量不会被接管。
+2. 校园域名能解析出真实 IP（`clash-manager.py` 给校内 DNS 加了公共 DNS 兜底）。
+   zju-connect 的 SOCKS5 不支持 UDP，校内 DNS 查询走不了隧道。
+
+## 会话过期怎么处理
+
+aTrust 的授权码是一次性的：浏览器一旦访问回调地址，服务端就把码消费掉，命令行再拿同一个码会报
+`invalid redirect url`。所以不能「先登录再复制地址栏」。
+
+`scripts/relogin.sh` 的做法：
+
+1. 临时把 `vpn.tsinghua.edu.cn` 写进 `/etc/hosts` 指到本机，让浏览器拿到码却发不出去；
+2. 打开授权链接，你在浏览器完成统一身份认证 + 二次认证（页面显示拒绝连接属正常）；
+3. 从浏览器会话/历史文件里取出那个未被消费的码；
+4. 还原 `/etc/hosts`，用 `-oauth2-code` 兑换，写入会话文件，重启服务。
+
+```bash
+scripts/relogin.sh
+```
+
+> 默认从 Edge 的 profile 目录读取（`~/.config/microsoft-edge/Default`）。换浏览器要改脚本里的路径。
+
+## 认证方式变了怎么办
+
+```bash
+bin/zju-connect -protocol atrust -server vpn.tsinghua.edu.cn -port 443 -auth-info
+```
+
+会列出当前可用的 `loginDomain` / `authType`，同步改单元模板里的 `-login-domain` 与 `-auth-type`。
+
+## 已知限制
+
+- 服务端不推 DNS，zju-connect 的 keep-alive 处于关闭状态；长时间空闲后可能需要 `scripts/relogin.sh`。
+- 第三方客户端可能不符合清华的客户端使用规定，账号风险自负。
+- 升级：`ZJU_CONNECT_VERSION=vX.Y.Z scripts/install.sh`。
+
+## 参考项目
+
+上游与同类实现，按用途分：
+
+| 项目 | 说明 |
+|---|---|
+| [Mythologyli/zju-connect](https://github.com/Mythologyli/zju-connect) | **本项目使用的核心**。ZJU RVPN 的 Go 实现，同时支持 `easyconnect` 与 `atrust` 两种协议，提供 TUN / SOCKS5 / HTTP |
+| [chenx-dust/EZ4Connect](https://github.com/chenx-dust/EZ4Connect) | 同一作者的协议实现路线，带 GUI，支持 aTrust，适合桌面图形使用 |
+| [kowyo/hitsz-connect-verge](https://github.com/kowyo/hitsz-connect-verge) | 哈工大深圳的同类封装，可作为「把命令行客户端做成桌面应用」的参考 |
+| [Cedar17/zju-connect-android](https://github.com/Cedar17/zju-connect-android) | 基于 zju-connect 的 Android 端，支持 aTrust 协议 |
+| [docker-easyconnect/docker-easyconnect](https://github.com/docker-easyconnect/docker-easyconnect) | 把官方 EasyConnect / aTrust 客户端跑在容器里，暴露 SOCKS5/HTTP。不想用第三方协议实现时的正统替代 |
+| [kenvix/aTrustLogin](https://github.com/kenvix/aTrustLogin) | 自动化登录 aTrust（Selenium + TOTP），用于无人工干预的容器化部署 |
+| [FlyingFishBall/Clear_aTrust](https://github.com/FlyingFishBall/Clear_aTrust) | 深度清理 aTrust 卸载残留，排查客户端冲突时有用 |
+| [清华信息化用户服务平台 · VPN 服务](https://its.tsinghua.edu.cn/1wzcycejdh_list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1771) | 官方 VPN 说明与客户端下载 |
+
+协议本身的思路参考：aTrust 是深信服的零信任（SDP）方案，客户端通过 HTTPS 完成统一身份 OAuth，
+再建立私有隧道；隧道内按资源授权放行，因此「连上 ≠ 全网通」。

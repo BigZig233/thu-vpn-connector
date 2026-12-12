@@ -1,0 +1,4 @@
+# 上游二进制，由 scripts/install.sh 下载
+bin/zju-connect
+# 本地备份
+*.bak-*
