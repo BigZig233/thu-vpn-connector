@@ -79,6 +79,26 @@ bin/zju-connect -protocol atrust -server vpn.tsinghua.edu.cn -port 443 -auth-inf
 - 第三方客户端可能不符合清华的客户端使用规定，账号风险自负。
 - 升级：`ZJU_CONNECT_VERSION=vX.Y.Z scripts/install.sh`。
 
+
+## 清华大学官方指南
+
+官方 VPN 文档在「信息化用户服务平台 → VPN服务」栏目：<https://its.tsinghua.edu.cn/1wzcycejdh_list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1771>
+
+| 文档 | 链接 |
+|---|---|
+| aTrust PC 客户端安装及使用说明（2026-01-09） | [网页](https://its.tsinghua.edu.cn/1wzcycejdh_content.jsp?urltype=news.NewsContentUrl&wbtreeid=1771&wbnewsid=4536) · [PDF](https://its.tsinghua.edu.cn/__local/7/9C/35/5867650D6156C93C37F6C139B11_19811FC6_9C3F7.pdf) |
+| aTrust 手机客户端安装及使用说明（2026-01-09） | [网页](https://its.tsinghua.edu.cn/1wzcycejdh_content.jsp?urltype=news.NewsContentUrl&wbtreeid=1771&wbnewsid=4535) · [PDF](https://its.tsinghua.edu.cn/__local/2/92/34/496B47C68DCA6CE503135340E62_F0112F4A_8BB81.pdf) |
+| WebVPN 双因素认证操作指南（2024-08-23） | [网页](https://its.tsinghua.edu.cn/1wzcycejdh_content.jsp?urltype=news.NewsContentUrl&wbtreeid=1771&wbnewsid=4000) |
+
+官方口径的三个要点（与本项目对应关系）：
+
+1. **服务器地址是 `https://vpn.tsinghua.edu.cn`** —— 这就是本项目 `-server vpn.tsinghua.edu.cn` 用的网关。
+2. **认证走统一身份认证（OAuth2）** —— 官方是「客户端点『前往浏览器登录』→ 跳转统一身份 → 登录后托盘图标变彩色」；
+   本项目把同一段流程拆成 `-login-domain customOAuth74220 -auth-type auth/httpsOAuth2`，由 `scripts/relogin.sh` 完成。
+3. **客户端只有 Windows / macOS / 手机版** —— 官方没有 Linux 命令行客户端，这也是本项目的存在理由。
+
+旧文档（SSLVPN 时代的安卓/苹果客户端指引）仍挂在同一栏目，但那套网关已下线，不要再按它配置。
+
 ## 参考项目
 
 上游与同类实现，按用途分：
