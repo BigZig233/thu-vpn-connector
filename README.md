@@ -155,3 +155,16 @@ journalctl -t thu-vpn-connector-health                 # 看它做过什么
 
 协议本身的思路参考：aTrust 是深信服的零信任（SDP）方案，客户端通过 HTTPS 完成统一身份 OAuth，
 再建立私有隧道；隧道内按资源授权放行，因此「连上 ≠ 全网通」。
+
+## 许可证
+
+本项目自有的脚本、单元模板与文档采用 **MIT**，见 [LICENSE](LICENSE)。
+
+依赖与边界：
+
+| 组件 | 许可 | 说明 |
+|---|---|---|
+| 本项目脚本 / systemd 模板 / 文档 | MIT | 即本仓库内容 |
+| [zju-connect](https://github.com/Mythologyli/zju-connect) | **AGPL-3.0** | 上游二进制不随本仓库分发，由 `scripts/install.sh` 从上游 Releases 直接下载；使用、修改或再分发它时须遵守 AGPL-3.0 |
+
+也就是说：本仓库的 MIT 只覆盖这里的代码。若你把 `bin/zju-connect` 一并打包分发，那一份就要按 AGPL-3.0 处理。
